@@ -217,6 +217,57 @@ export function useSuggestFixes() {
   })
 }
 
+/** What Gemini read from a photo of the appliance — see app.ml.photo. A draft for the form, not saved. */
+export type PhotoReading = {
+  complaint: string
+  what_is_visible: string | null
+  equipment_type: string | null
+  brand: string | null
+  model_number: string | null
+  serial_number: string | null
+  error_code: string | null
+  likely_causes: string[]
+  category_id: number | null
+  /** One of the customer's registered appliances the photo matches, if exactly one does. */
+  equipment_id: number | null
+  safety_warning: string | null
+}
+
+export function useReadPhoto() {
+  return useMutation({
+    mutationFn: async ({ photo, note, customerId }: { photo: File; note?: string; customerId?: number }) => {
+      const form = new FormData()
+      const small = await shrinkPhoto(photo)
+      form.append('photo', small, small instanceof File ? small.name : 'photo.jpg')
+      if (note?.trim()) form.append('note', note.trim())
+      if (customerId !== undefined) form.append('customer_id', String(customerId))
+      return api<PhotoReading>('/api/requests/photo-reading', { method: 'POST', body: form })
+    },
+  })
+}
+
+// Phone photos are 3-8 MB; at this size a sticker or display is still readable, the upload takes
+// a moment on mobile data, and Gemini answers faster.
+const PHOTO_MAX_SIDE = 1600
+
+/** A JPEG no larger than PHOTO_MAX_SIDE, or the original if the browser can't decode it (HEIC
+ * outside Safari): the server accepts that too. */
+async function shrinkPhoto(photo: File): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(photo)
+    const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(bitmap.width * scale)
+    canvas.height = Math.round(bitmap.height * scale)
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+    return blob && blob.size < photo.size ? blob : photo
+  } catch {
+    return photo
+  }
+}
+
 export function useRequestSuggestions(requestId: number, enabled: boolean) {
   return useQuery({
     queryKey: ['requests', requestId, 'suggestions'],

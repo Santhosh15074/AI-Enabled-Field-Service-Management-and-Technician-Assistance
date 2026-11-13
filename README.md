@@ -95,7 +95,7 @@ from Hugging Face the first time it's used, then caches locally — so the first
 fix" or technician "Suggested fix" click after a fresh install takes a bit longer and needs
 internet access. The server loads it at startup, so after that every check is instant and offline.
 
-**AI features (Google Gemini).** With a key in `GEMINI_API_KEY` in `.env`, four features use
+**AI features (Google Gemini).** With a key in `GEMINI_API_KEY` in `.env`, six features use
 Gemini, and each falls back to its non-AI behaviour if there's no key or Gemini is slow or down:
 
 - **Triage.** A new request's urgency, a one-line reason, and its category if none was picked, in
@@ -111,6 +111,18 @@ Gemini, and each falls back to its non-AI behaviour if there's no key or Gemini 
 - **Technician suggestion.** "Suggest a technician" on the owner's requests page weighs skill
   area, availability, open jobs and similar past jobs, and says why. Without Gemini, a simple
   score picks (`app/ml/assignment.py`).
+
+- **Help chatbot (customers).** "Ask for help" in the corner of every customer page answers
+  questions about an appliance fault or the customer's own requests, in English, Tamil or
+  Tanglish. The safety rule answers dangerous faults itself; otherwise the reply is written from
+  the shop's closest knowledge-base fixes and the customer's own equipment and requests, never
+  anyone else's. It can offer "Raise a request", which opens the complaint form already filled in.
+  Without Gemini, it lists the matching fixes and request statuses as they are (`app/ml/chat.py`).
+- **Photo diagnosis.** "Take or upload a photo" on the complaint form reads the error display,
+  the model sticker or the visible fault: brand, model, serial number, error code, likely causes.
+  It fills in the complaint, category and matching equipment for the person to check, and warns
+  them to switch off if the photo shows burning, sparks or water near electrics. The photo isn't
+  stored. Without Gemini, the person types the complaint as before (`app/ml/photo.py`).
 
 Each call usually takes about 1 s. If the main model hasn't answered within 3 s a backup model is
 asked as well, and the first answer wins (`app/ml/gemini.py`).

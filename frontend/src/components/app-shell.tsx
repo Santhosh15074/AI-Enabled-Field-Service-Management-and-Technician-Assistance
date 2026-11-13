@@ -3,6 +3,7 @@ import { ChevronsUpDownIcon, LogOutIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Brand } from '@/components/brand'
+import { ChatWidget } from '@/components/chat-widget'
 import { NotificationBell } from '@/components/notification-bell'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -56,6 +57,7 @@ export function AppShell() {
             <Outlet />
           </div>
         </div>
+        {user.role === 'customer' && <ChatWidget shopName={user.shop_name} />}
       </SidebarInset>
     </SidebarProvider>
   )

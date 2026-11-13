@@ -13,7 +13,7 @@ from app.database import SessionLocal
 from app.deps import Forbidden, NotAuthenticated
 from app.ml import troubleshooting
 from app.voice.processing import resume_unfinished
-from app.routes import analytics, auth, equipment, knowledge_base, notifications, overview, platform, service_reports, service_requests, shops, users, voice_notes
+from app.routes import analytics, auth, chat, equipment, knowledge_base, notifications, overview, platform, service_reports, service_requests, shops, users, voice_notes
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router)
     app.include_router(platform.router)
     app.include_router(voice_notes.router)
+    app.include_router(chat.router)
 
     # The config portal first: the shop app's catch-all below would otherwise claim /config too.
     if CONFIG_PORTAL_DIST.is_dir():

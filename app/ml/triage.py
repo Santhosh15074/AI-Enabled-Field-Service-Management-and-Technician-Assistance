@@ -68,7 +68,8 @@ class Triage:
     category_id: int | None = None
 
 
-def _safety_hit(description: str) -> str | None:
+# Also used by the help chatbot (app.ml.chat), so a dangerous fault gets the same answer everywhere.
+def safety_hit(description: str) -> str | None:
     return next((danger for pattern, danger in _SAFETY if pattern.search(description)), None)
 
 
@@ -92,7 +93,7 @@ def _ask_gemini(description: str, equipment: str | None, categories: list[Compla
 
 
 def triage(db: Session, description: str, *, equipment: str | None = None, needs_category: bool = True) -> Triage:
-    danger = _safety_hit(description)
+    danger = safety_hit(description)
     categories = db.scalars(select(ComplaintCategory).order_by(ComplaintCategory.id)).all()
     # Skipped when the safety rule already settles urgency and there's no category to pick.
     answer = _ask_gemini(description, equipment, categories) if (needs_category or not danger) else None

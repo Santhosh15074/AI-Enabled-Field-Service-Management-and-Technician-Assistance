@@ -347,3 +347,19 @@ class TestHedging:
         self.serve(monkeypatch, lambda request: httpx.Response(500))
 
         assert gemini.generate("i", "p") is None
+
+    def test_a_failing_backup_doesnt_extend_the_deadline(self, monkeypatch):
+        # The main model hangs past the deadline; the backup takes a second to fail. Waiting on the
+        # main model must still stop at the deadline, not get the backup's second added on top.
+        def handler(request):
+            if "/main:" in request.url.path:
+                time.sleep(3.0)
+                return self.reply("main says, too late")
+            time.sleep(1.0)
+            return httpx.Response(503, json={"error": "high demand"})
+
+        self.serve(monkeypatch, handler)
+        started = time.monotonic()
+
+        assert gemini.generate("i", "p") is None
+        assert time.monotonic() - started < 2.5

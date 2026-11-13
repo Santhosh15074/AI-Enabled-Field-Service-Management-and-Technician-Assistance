@@ -11,8 +11,10 @@ wins. Structured answers use Gemini's JSON-schema mode, so a caller gets a dict
 of the fields it asked for rather than free text it has to parse.
 """
 
+import base64
 import json
 import logging
+import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import lru_cache
 from typing import Any
@@ -47,9 +49,15 @@ _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")
 
 
 def generate(
-    instructions: str, prompt: str, *, schema: dict | None = None, max_tokens: int = 400
+    instructions: str,
+    prompt: str,
+    *,
+    schema: dict | None = None,
+    max_tokens: int = 400,
+    images: list[tuple[bytes, str]] = (),
 ) -> str | dict[str, Any] | None:
-    """Plain text, or with `schema` (a JSON Schema object) a dict matching it. None on any failure."""
+    """Plain text, or with `schema` (a JSON Schema object) a dict matching it. None on any failure.
+    `images` are (bytes, MIME type) pairs the model sees before the prompt (app.ml.photo)."""
     settings = get_settings()
     if not settings.gemini_api_key or not prompt.strip():
         return None
@@ -62,7 +70,15 @@ def generate(
         config |= {"responseMimeType": "application/json", "responseJsonSchema": schema}
     body = {
         "systemInstruction": {"parts": [{"text": instructions}]},
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    *({"inlineData": {"mimeType": mime, "data": base64.b64encode(data).decode()}} for data, mime in images),
+                    {"text": prompt},
+                ],
+            }
+        ],
         "generationConfig": config,
     }
 
@@ -71,12 +87,13 @@ def generate(
         models.append(settings.ai_backup_model)
     pending = {_pool.submit(_call, models[0], body, schema is not None)}
     started_backup = len(models) == 1
+    # Measured on the clock: a model that fails fast mustn't restart the wait for the other one.
+    started = time.monotonic()
     deadline = settings.ai_fallback_timeout_seconds
-    waited = 0.0
     while pending:
-        window = deadline - waited if started_backup else min(settings.ai_hedge_after_seconds, deadline)
+        until = deadline if started_backup else min(settings.ai_hedge_after_seconds, deadline)
+        window = max(until - (time.monotonic() - started), 0)
         done, pending = wait(pending, timeout=window, return_when=FIRST_COMPLETED)
-        waited += window if not done else 0
         for future in done:
             if (answer := future.result()) is not None:
                 return answer

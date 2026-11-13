@@ -5,7 +5,7 @@ request's creation — is written to request_status_log, which is what slide 6 o
 presentation and the status-history requirement describe.
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -13,6 +13,7 @@ from app.database import get_db
 from app.deps import require_role
 from app.ml.failure import attach_latest_risk
 from app.ml import ai_fallback
+from app.ml.photo import NotAnAppliance, read_photo
 from app.ml.assignment import suggest_technician
 from app.ml.troubleshooting import suggest_fixes
 from app.ml.triage import triage
@@ -34,6 +35,7 @@ from app.schemas import (
     AssignmentSuggestionOut,
     ComplaintCategoryOut,
     CustomerChoice,
+    PhotoReadingOut,
     RequestUpdateIn,
     ServiceRequestIn,
     ServiceRequestOut,
@@ -44,6 +46,11 @@ from app.schemas import (
 from app.shops import customer_ids, not_found_outside_shop
 
 router = APIRouter(prefix="/api/requests", tags=["requests"])
+
+# What phone cameras and galleries produce; Gemini reads all of them.
+PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
+# The form shrinks photos before sending (about 300 KB); this only stops an unshrunk original.
+MAX_PHOTO_BYTES = 8 * 1024 * 1024
 
 # Forward-only: a status can only move to something with a higher rank than it already has.
 _STATUS_RANK = {RequestStatus.OPEN: 0, RequestStatus.IN_PROGRESS: 1, RequestStatus.RESOLVED: 2}
@@ -241,6 +248,52 @@ def suggest_for_description(
         return _serialize_suggestions(matches)
     draft = ai_fallback.draft_fix(body.description, for_customer=user.role == Role.CUSTOMER)
     return [_ai_suggestion(body.description, draft.text)] if draft else []
+
+
+@router.post("/photo-reading", response_model=PhotoReadingOut)
+def read_appliance_photo(
+    photo: UploadFile = File(...),
+    note: str | None = Form(None),
+    customer_id: int | None = Form(None),
+    user: User = Depends(require_role(Role.CUSTOMER, Role.ADMIN, Role.TECHNICIAN)),
+    db: Session = Depends(get_db),
+):
+    """A photo of the error display, nameplate or fault, read into a draft complaint for the
+    new-request form (app.ml.photo). Staff raising a request for someone pass `customer_id` so the
+    photo can be matched to that customer's equipment. The photo isn't stored."""
+    if photo.content_type not in PHOTO_TYPES:
+        raise HTTPException(status_code=400, detail="Choose a photo (JPEG, PNG, WebP or HEIC).")
+    # A plain def, like every route here: FastAPI runs it on a worker thread, so the Gemini call
+    # doesn't hold up other requests.
+    image = photo.file.read(MAX_PHOTO_BYTES + 1)
+    if not image:
+        raise HTTPException(status_code=400, detail="That photo is empty. Take it again.")
+    if len(image) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=400, detail="That photo is too large. Choose one under 8 MB.")
+
+    if user.role == Role.CUSTOMER:
+        customer = user.customer
+    else:
+        customer = db.get(Customer, customer_id) if customer_id is not None else None
+        if customer is not None and customer.user.shop_id != user.shop_id:
+            customer = None  # another shop's customer: read the photo, but match no equipment
+    equipment = db.scalars(select(Equipment).where(Equipment.customer_id == customer.id)).all() if customer else []
+    categories = db.scalars(select(ComplaintCategory).order_by(ComplaintCategory.id)).all()
+
+    try:
+        reading = read_photo(
+            image, photo.content_type, note=note, categories=list(categories), equipment=list(equipment)
+        )
+    except NotAnAppliance:
+        raise HTTPException(
+            status_code=422,
+            detail="That doesn't look like an appliance. Photograph its display, its sticker or the fault.",
+        ) from None
+    if reading is None:
+        raise HTTPException(
+            status_code=503, detail="Couldn't read the photo right now. Describe the problem below instead."
+        )
+    return PhotoReadingOut(**vars(reading))
 
 
 @router.get("/{request_id}/suggestions", response_model=list[SuggestionOut])

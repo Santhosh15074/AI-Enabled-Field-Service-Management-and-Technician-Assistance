@@ -75,6 +75,11 @@ class VoiceNoteStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class ChatSender(enum.StrEnum):
+    CUSTOMER = "customer"
+    ASSISTANT = "assistant"
+
+
 class Plan(enum.StrEnum):
     STARTER = "starter"
     GROWTH = "growth"
@@ -376,3 +381,21 @@ class Notification(Base):
     link: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(10), default=NotificationStatus.UNREAD)
     sent_on: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChatMessage(Base):
+    """One message in a customer's conversation with the help chatbot (app.ml.chat). Kept so the
+    conversation survives a page reload and the bot can be given the last few turns as context.
+    `source` says what wrote an assistant reply: "ai", "safety_rule" or "rules" (Gemini unavailable).
+    `suggested_complaint` is set when the reply offers to raise a request, prefilled with it."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (_one_of("sender", ChatSender),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    sender: Mapped[str] = mapped_column(String(20))
+    text: Mapped[str] = mapped_column(Text)
+    source: Mapped[str | None] = mapped_column(String(20))
+    suggested_complaint: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

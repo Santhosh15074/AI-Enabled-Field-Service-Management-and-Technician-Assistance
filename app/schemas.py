@@ -297,6 +297,24 @@ class SuggestionOut(BaseModel):
     source: Literal["knowledge_base", "ai"] = "knowledge_base"
 
 
+class PhotoReadingOut(BaseModel):
+    """What Gemini read from a photo of the appliance, as a draft for the new-request form — see
+    app.ml.photo. Nothing is saved; the person checks the draft and submits it themselves."""
+
+    complaint: str
+    what_is_visible: str | None
+    equipment_type: str | None
+    brand: str | None
+    model_number: str | None
+    serial_number: str | None
+    error_code: str | None
+    likely_causes: list[str]
+    category_id: int | None
+    # One of this customer's registered appliances the photo matches, if exactly one does.
+    equipment_id: int | None
+    safety_warning: str | None
+
+
 class ReportExtractIn(BaseModel):
     """A report's free text, for a preview of what app.report_extraction would guess — not
     saved. See app.routes.service_reports.extract_report."""
@@ -444,3 +462,22 @@ class AddShopStaffIn(BaseModel):
 
 class ResetPasswordIn(BaseModel):
     password: str
+
+
+class ChatIn(BaseModel):
+    message: str
+
+
+class ChatMessageOut(BaseModel):
+    """One turn of the help chatbot — see app.ml.chat."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    sender: Literal["customer", "assistant"]
+    text: str
+    # What wrote an assistant reply: "ai", "safety_rule", or "rules" when Gemini was unavailable.
+    source: str | None
+    # Set when the reply offers to raise a request: the complaint to prefill the form with.
+    suggested_complaint: str | None
+    created_at: datetime

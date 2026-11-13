@@ -16,14 +16,16 @@ function messageFrom(detail: FastApiDetail, status: number): string {
   return status >= 500 ? 'Something went wrong on the server. Try again.' : 'Request failed.'
 }
 
+/** JSON in and out. A FormData body (a file upload) is sent as-is, and the browser sets its type. */
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+  const json = options.body !== undefined && !(options.body instanceof FormData)
   let response: Response
   try {
     response = await fetch(path, {
       method: options.method ?? 'GET',
       credentials: 'same-origin',
-      headers: options.body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      headers: json ? { 'Content-Type': 'application/json' } : undefined,
+      body: json ? JSON.stringify(options.body) : (options.body as FormData | undefined),
     })
   } catch {
     throw new ApiError(0, "Can't reach the server. Check that the backend is running.")

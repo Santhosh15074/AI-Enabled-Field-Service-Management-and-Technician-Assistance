@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AlertCircleIcon, Loader2Icon, SearchIcon } from 'lucide-react'
 
 import { PageTitle } from '@/components/dashboard'
@@ -8,10 +8,18 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { NativeSelect } from '@/components/ui/native-select'
+import { PhotoReader } from '@/components/photo-reader'
 import { SuggestionList } from '@/components/suggestion-list'
 import { Textarea } from '@/components/ui/textarea'
 import { useCurrentUser, type Role } from '@/lib/auth'
-import { useCategories, useCreateRequest, useCustomerChoices, useMyEquipment, useSuggestFixes } from '@/lib/requests'
+import {
+  useCategories,
+  useCreateRequest,
+  useCustomerChoices,
+  useMyEquipment,
+  useSuggestFixes,
+  type PhotoReading,
+} from '@/lib/requests'
 
 // Where each role lands after submitting: the list the new request now appears in.
 const AFTER_SUBMIT: Record<Role, string> = {
@@ -21,8 +29,16 @@ const AFTER_SUBMIT: Record<Role, string> = {
 }
 
 /** A customer's own complaint form; admins and technicians use it to raise a request on a
- * customer's behalf, so it first asks which customer. */
+ * customer's behalf, so it first asks which customer. The help chatbot opens it with the complaint
+ * already written (router state `description`); keyed on the navigation so a second "Raise a
+ * request" from the chat replaces the text even when the form is already open. */
 export function NewRequestPage() {
+  const location = useLocation()
+  const prefill = (location.state as { description?: string } | null)?.description
+  return <NewRequestForm key={location.key} prefill={prefill ?? ''} />
+}
+
+function NewRequestForm({ prefill }: { prefill: string }) {
   const navigate = useNavigate()
   const { data: user } = useCurrentUser()
   const isStaff = user!.role !== 'customer'
@@ -32,7 +48,7 @@ export function NewRequestPage() {
   const createRequest = useCreateRequest()
   const suggestFixes = useSuggestFixes()
   const [customerId, setCustomerId] = useState('')
-  const [description, setDescription] = useState('')
+  const [description, setDescription] = useState(prefill)
   const [equipmentId, setEquipmentId] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [address, setAddress] = useState('')
@@ -42,6 +58,18 @@ export function NewRequestPage() {
   const equipmentLoading = isStaff ? !customer : myEquipment.isPending
   // Asked once: if an address is already on file, this request doesn't need to repeat it.
   const needsAddress = isStaff ? customer != null && !customer.address : !user?.address
+
+  function changeDescription(text: string) {
+    setDescription(text)
+    if (suggestFixes.data) suggestFixes.reset()
+  }
+
+  // Fills only what's still empty: anything the person already typed or picked is theirs to keep.
+  function fillFromPhoto(reading: PhotoReading) {
+    if (!description.trim()) changeDescription(reading.complaint)
+    if (!categoryId && reading.category_id !== null) setCategoryId(String(reading.category_id))
+    if (!equipmentId && equipment?.some((item) => item.id === reading.equipment_id)) setEquipmentId(String(reading.equipment_id))
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -116,6 +144,18 @@ export function NewRequestPage() {
               )}
 
               <Field>
+                <FieldLabel>
+                  Photo <span className="font-normal text-muted-foreground">(optional)</span>
+                </FieldLabel>
+                <PhotoReader
+                  description={description}
+                  customerId={isStaff && customerId ? Number(customerId) : undefined}
+                  onRead={fillFromPhoto}
+                  onUseDescription={changeDescription}
+                />
+              </Field>
+
+              <Field>
                 <FieldLabel htmlFor="description">What's the problem?</FieldLabel>
                 <Textarea
                   id="description"
@@ -124,10 +164,7 @@ export function NewRequestPage() {
                   autoFocus={!isStaff}
                   placeholder="The compressor is making a loud grinding noise and won't hold pressure…"
                   value={description}
-                  onChange={(e) => {
-                    setDescription(e.target.value)
-                    if (suggestFixes.data) suggestFixes.reset()
-                  }}
+                  onChange={(e) => changeDescription(e.target.value)}
                 />
                 <Button
                   type="button"

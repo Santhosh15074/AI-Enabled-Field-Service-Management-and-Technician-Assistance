@@ -247,7 +247,11 @@ Interactive documentation for every endpoint is served at `/api/docs`. Summary:
 | `GET /api/requests/technicians` | Admin | Active technicians to assign |
 | `GET /api/requests/customers` | Admin, technician | Active customers and their equipment, to raise a request for |
 | `GET /api/requests/categories` | Any | Complaint categories |
+| `GET /api/chat` | Customer | Own help-chatbot conversation |
+| `POST /api/chat` | Customer | Send a message; returns it and the assistant's reply (app.ml.chat) |
+| `DELETE /api/chat` | Customer | Start a new conversation |
 | `POST /api/requests/suggestions` | Any | Quick-fix suggestions for a draft complaint |
+| `POST /api/requests/photo-reading` | Any | Read a photo of the appliance into a draft complaint (app.ml.photo); not stored |
 | `GET /api/requests/{id}/suggestions` | Admin, assigned technician | Suggestions for a request |
 | `POST /api/requests/{id}/report/extract` | Admin, assigned technician | Preview extracted report fields (nothing saved) |
 | `POST /api/requests/{id}/report` | Admin, assigned technician | Save the service report |
